@@ -537,6 +537,15 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;"
 const SAFE_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const col = (c) => (SAFE_COLOR.test(c || "") ? c : "#ffffff");
 
+// Streamlit returns media URLs like "/media/abc.png". When the app is served
+// under a sub-path (Streamlit Community Cloud uses one), that path must be
+// prefixed, the same way st.image does it. Try prefixed first, then as-is.
+function mediaCandidates(url) {
+  if (!url || !url.startsWith("/") || url.startsWith("//")) return [url];
+  const base = window.location.pathname.replace(/\/+$/, "");
+  return base ? [base + url, url] : [url];
+}
+
 function fmt(v) {
   if (!isFinite(v)) return "—";
   const a = Math.abs(v);
@@ -566,6 +575,7 @@ class Digitizer {
     on(this.stage, "contextmenu", (e) => this.onContext(e));
     on(this.stage, "keydown", (e) => this.onKey(e));
     on(this.img, "load", () => { this.paint(); });
+    on(this.img, "error", () => this.onImgError());
     root.querySelectorAll(".pd-toolbar button").forEach((b) =>
       on(b, "click", (e) => { e.stopPropagation(); this.toolbar(b.dataset.act); }));
     this.ro = new ResizeObserver(() => this.layout());
@@ -574,13 +584,31 @@ class Digitizer {
 
   destroy() { this.ac.abort(); this.ro.disconnect(); cancelAnimationFrame(this.raf); }
 
+  onImgError() {
+    const d = this.data;
+    if (!d.url || (d.inline && this.img.src === d.inline)) return;
+    this.tryIdx = (this.tryIdx || 0) + 1;
+    if (this.candidates && this.tryIdx < this.candidates.length) {
+      this.img.src = this.candidates[this.tryIdx];
+    } else if (d.inline) {
+      this.img.src = d.inline;
+    } else if (this.failedKey !== d.view_key) {
+      // Ask Python to embed the image in the component data instead.
+      this.failedKey = d.view_key;
+      if (this.setStateValue) this.setStateValue("inline_for", d.view_key);
+    }
+  }
+
   update(d) {
     const prev = this.data;
     this.data = d;
     this.pending = this.pending.filter((e) => e.id > (d.ack || 0));
     if (d.url !== prev.url) {
+      this.failedKey = null;
       if (d.url) {
-        this.img.src = d.url;
+        this.candidates = mediaCandidates(d.url);
+        this.tryIdx = 0;
+        this.img.src = this.candidates[0];
         this.img.style.width = d.w + "px";
         this.img.style.height = d.h + "px";
         this.img.style.display = "block";
@@ -588,6 +616,8 @@ class Digitizer {
         this.img.removeAttribute("src");
         this.img.style.display = "none";
       }
+    } else if (d.inline && d.inline !== prev.inline && this.failedKey === d.view_key) {
+      this.img.src = d.inline;
     }
     if (d.view_key !== prev.view_key) {
       const v = savedViews.get(d.view_key);
@@ -1079,8 +1109,7 @@ def add_point(ds: dict, x: float, y: float) -> None:
 
 def on_canvas_events() -> None:
     """Apply clicks/drags/deletes sent from the canvas (runs before the script)."""
-    state = ss.get(CANVAS_KEY) or {}
-    events = state.get("events") if hasattr(state, "get") else None
+    events = canvas_state("events")
     for ev in sorted(events or [], key=lambda e: e.get("id", 0)):
         eid = ev.get("id", 0)
         if eid <= ss.last_event:
@@ -1689,10 +1718,28 @@ def export_section(cal: Calibration | None) -> None:
 # --------------------------------------------------------------------------
 
 
+def canvas_state(name: str):
+    state = ss.get(CANVAS_KEY)
+    try:
+        return state.get(name) if state is not None else None
+    except AttributeError:
+        return None
+
+
+def inline_uri(img: dict, view_key: str) -> str:
+    """Data-URI copy of the image, used only if the browser can't load the media URL."""
+    cached = ss.get("inline_cache")
+    if not cached or cached[0] != view_key:
+        b64 = base64.b64encode(img["bytes"]).decode("ascii")
+        ss.inline_cache = (view_key, f"data:{img['mime']};base64,{b64}")
+    return ss.inline_cache[1]
+
+
 def canvas_payload(cal: Calibration | None, img: dict | None, url: str | None) -> dict:
     if img is None:
         return {"url": None, "ack": ss.last_event}
     ds = active_ds()
+    view_key = f"{ss.img_digest}-{ss.frame}"
     pts = [
         {"id": p["id"], "x": round(p["x"], 3), "y": round(p["y"], 3), "c": ds_color(d["color"]),
          "active": d["id"] == ds["id"]}
@@ -1718,11 +1765,12 @@ def canvas_payload(cal: Calibration | None, img: dict | None, url: str | None) -
         for d in ss.datasets
     ] if (ss.mode == "digitize" or pts) else []
     return {
-        "url": url, "w": img["w"], "h": img["h"], "view_key": f"{ss.img_digest}-{ss.frame}",
+        "url": url, "w": img["w"], "h": img["h"], "view_key": view_key,
         "mode": ss.mode, "badge": badge, "next": nxt, "points": pts, "cal": cal_m, "axes": axes,
         "grid": grid_lines(cal, img["w"], img["h"]) if (cal and ss.show_grid and ss.mode == "calibrate") else [],
         "transform": cal.js() if cal else None, "legend": legend, "ack": ss.last_event,
         "xname": ss.x_name.strip() or "x", "yname": ss.y_name.strip() or "y", "max_h": 0.74,
+        "inline": inline_uri(img, view_key) if canvas_state("inline_for") == view_key else None,
     }
 
 
@@ -1831,8 +1879,9 @@ def main() -> None:
         plot_canvas(
             key=CANVAS_KEY,
             data=canvas_payload(cal, img, url),
-            default={"events": []},
+            default={"events": [], "inline_for": None},
             on_events_change=on_canvas_events,
+            on_inline_for_change=lambda: None,
         )
     with right:
         with st.container(border=True):
