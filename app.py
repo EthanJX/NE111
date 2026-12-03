@@ -35,7 +35,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 st.set_page_config(
     page_title="Plot Digitizer · NE111",
-    page_icon="📈",
+    page_icon=":material/scatter_plot:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -44,19 +44,18 @@ st.set_page_config(
 # Constants
 # --------------------------------------------------------------------------
 
-# Dataset colours. The emoji is used in Streamlit labels so the legend in the
-# controls matches the marker colour drawn on the plot.
+# Dataset colours. Each maps to a Streamlit markdown colour name whose value is
+# set to the same hex in .streamlit/config.toml, so the swatch next to a
+# dataset name in the controls matches its marker colour on the plot.
 PALETTE = [
-    ("#E53935", "🔴"),
-    ("#1E88E5", "🔵"),
-    ("#43A047", "🟢"),
-    ("#FB8C00", "🟠"),
-    ("#8E24AA", "🟣"),
-    ("#6D4C41", "🟤"),
-    ("#37474F", "⚫"),
-    ("#F9C80E", "🟡"),
+    ("#DC2626", "red"),
+    ("#2563EB", "blue"),
+    ("#16A34A", "green"),
+    ("#EA580C", "orange"),
+    ("#7C3AED", "violet"),
+    ("#475569", "gray"),
 ]
-CAL_COLOR = "#00B8D4"  # calibration markers (cyan, not used by any dataset)
+CAL_COLOR = "#0891B2"  # calibration markers (teal, not used by any dataset)
 
 UPLOAD_TYPES = ["png", "jpg", "jpeg", "gif", "tif", "tiff", "bmp", "webp"]
 MAX_DISPLAY_DIM = 4000  # larger scans are downscaled for display
@@ -96,8 +95,17 @@ def ds_color(idx: int) -> str:
     return f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
 
 
-def ds_emoji(idx: int) -> str:
-    return PALETTE[idx][1] if idx < len(PALETTE) else "◉"
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|~<>$])")
+
+
+def md_escape(text: str) -> str:
+    """Escape markdown so dataset names display literally in widget labels."""
+    return _MD_SPECIAL.sub(r"\\\1", text)
+
+
+def ds_swatch(idx: int) -> str:
+    """Coloured dot (markdown) matching the dataset's marker colour."""
+    return f":{PALETTE[idx][1]}[●]" if idx < len(PALETTE) else "●"
 
 
 # --------------------------------------------------------------------------
@@ -434,7 +442,7 @@ CANVAS_HTML = """
     </div>
     <div class="pd-hud"></div>
     <div class="pd-empty">
-      <div class="pd-empty-icon">📈</div>
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/></svg>
       <div class="pd-empty-title">No image yet</div>
       <div class="pd-empty-sub">Upload a plot or load a sample to get started</div>
     </div>
@@ -452,81 +460,75 @@ CANVAS_HTML = """
 
 CANVAS_CSS = """
 :host { display: block; }
-.pd-root { font-family: var(--st-font, "Inter", sans-serif); width: 100%; }
+.pd-root { font-family: var(--st-font, "Source Sans", sans-serif); width: 100%; }
 .pd-stage {
   position: relative; width: 100%; height: 480px; overflow: hidden;
-  border-radius: 16px; outline: none; cursor: crosshair; touch-action: none;
+  border-radius: 10px; outline: none; cursor: crosshair; touch-action: none;
   user-select: none; -webkit-user-select: none;
-  background:
-    radial-gradient(circle at 20% 0%, rgba(99,102,241,.25), transparent 55%),
-    radial-gradient(circle at 100% 100%, rgba(236,72,153,.18), transparent 50%),
-    #141627;
-  box-shadow: 0 10px 30px rgba(20,22,39,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+  background-color: #EEF1F5;
+  background-image: radial-gradient(#D5DBE3 1px, transparent 1px);
+  background-size: 18px 18px;
+  border: 1px solid #E2E8F0;
 }
-.pd-stage:focus-visible { box-shadow: 0 0 0 3px rgba(99,102,241,.55); }
+.pd-stage:focus-visible { box-shadow: 0 0 0 3px rgba(37,99,235,.35); }
 .pd-stage.grab { cursor: grab; }
 .pd-stage.grabbing, .pd-stage.panning { cursor: grabbing; }
 .pd-img {
   position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none;
-  box-shadow: 0 4px 24px rgba(0,0,0,.45); background: #fff; pointer-events: none;
+  box-shadow: 0 1px 3px rgba(15,23,42,.12), 0 6px 18px rgba(15,23,42,.08); background: #fff; pointer-events: none;
 }
 .pd-img.pixelated { image-rendering: pixelated; }
 .pd-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .pd-svg .pt { stroke: #fff; stroke-width: 1.6; }
-.pd-svg .pt.dim { opacity: .55; }
-.pd-svg .pt.hover { stroke: #111; stroke-width: 2.4; }
-.pd-svg .pt.pending { animation: pd-pop .35s ease-out; }
-.pd-svg .halo { fill: none; stroke: #fff; stroke-width: 2; opacity: .9; }
-.pd-svg .cal-ring { fill: rgba(0,184,212,.12); stroke: #00B8D4; stroke-width: 2.2; }
-.pd-svg .cal-ring.hover { stroke: #fff; stroke-width: 3; }
-.pd-svg .cal-cross { stroke: #00B8D4; stroke-width: 1.4; }
-.pd-svg .cal-tag { fill: #00B8D4; }
-.pd-svg .cal-txt { fill: #04222a; font-size: 12px; font-weight: 700; font-family: var(--st-font, sans-serif); }
-.pd-svg .axis { stroke: #00B8D4; stroke-width: 1.6; stroke-dasharray: 6 5; opacity: .9; }
-.pd-svg .grid { stroke: rgba(0,184,212,.55); stroke-width: 1; }
-.pd-svg .grid-txt { fill: #007f93; font-size: 11px; font-weight: 600; paint-order: stroke;
-  stroke: rgba(255,255,255,.9); stroke-width: 3px; font-family: var(--st-font, sans-serif); }
-@keyframes pd-pop { from { r: 11; opacity: .3; } }
+.pd-svg .pt.dim { opacity: .5; }
+.pd-svg .pt.hover { stroke: #0F172A; stroke-width: 2.2; }
+.pd-svg .pt.pending { animation: pd-pop .3s ease-out; }
+.pd-svg .halo { fill: none; stroke: #0F172A; stroke-width: 1.2; opacity: .5; }
+.pd-svg .cal-ring { fill: rgba(8,145,178,.10); stroke: #0891B2; stroke-width: 2; }
+.pd-svg .cal-ring.hover { stroke: #0F172A; stroke-width: 2.6; }
+.pd-svg .cal-cross { stroke: #0891B2; stroke-width: 1.3; }
+.pd-svg .cal-tag { fill: #0891B2; }
+.pd-svg .cal-txt { fill: #fff; font-size: 12px; font-weight: 600; font-family: var(--st-font, sans-serif); }
+.pd-svg .axis { stroke: #0891B2; stroke-width: 1.4; stroke-dasharray: 6 5; opacity: .85; }
+.pd-svg .grid { stroke: rgba(8,145,178,.5); stroke-width: 1; }
+.pd-svg .grid-txt { fill: #0E7490; font-size: 11px; font-weight: 600; paint-order: stroke;
+  stroke: rgba(255,255,255,.95); stroke-width: 3px; font-family: var(--st-font, sans-serif); }
+@keyframes pd-pop { from { r: 10; opacity: .3; } }
 .pd-topleft { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column;
   gap: 8px; align-items: flex-start; max-width: 62%; pointer-events: none; }
 .pd-badge, .pd-toolbar, .pd-hud, .pd-legend {
-  background: rgba(17,19,34,.78); color: #f4f5ff; backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.12);
-  border-radius: 999px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+  background: rgba(255,255,255,.96); color: #1E293B; border: 1px solid #E2E8F0;
+  border-radius: 8px; font-size: 13px; box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 4px 12px rgba(15,23,42,.06);
 }
-.pd-badge { display: flex; align-items: center; gap: 8px; padding: 7px 14px 7px 10px; font-weight: 600; }
-.pd-dot { width: 11px; height: 11px; border-radius: 50%; background: #00B8D4;
-  box-shadow: 0 0 0 3px rgba(255,255,255,.18); flex: none; }
-.pd-legend { border-radius: 12px; padding: 6px 10px; display: flex; flex-direction: column; gap: 3px; }
+.pd-badge { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; font-weight: 500; }
+.pd-dot { width: 10px; height: 10px; border-radius: 50%; background: #0891B2; flex: none; }
+.pd-legend { padding: 6px 10px; display: flex; flex-direction: column; gap: 3px; }
 .pd-legend:empty { display: none; }
-.pd-legend .row { display: flex; align-items: center; gap: 7px; opacity: .7; white-space: nowrap;
+.pd-legend .row { display: flex; align-items: center; gap: 7px; color: #64748B; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
-.pd-legend .row.active { opacity: 1; font-weight: 700; }
-.pd-legend .sw { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1.5px solid #fff; }
-.pd-legend .n { opacity: .65; font-weight: 500; }
-.pd-toolbar { position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 2px; padding: 4px; }
-.pd-toolbar button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 999px;
-  font-size: 13px; font-weight: 600; color: #f4f5ff; line-height: 1.1; }
-.pd-toolbar button:hover { background: rgba(255,255,255,.14); }
-.pd-toolbar button.on { background: linear-gradient(135deg,#6366F1,#A855F7); }
-.pd-zoom { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; opacity: .85; font-size: 12px; }
-.pd-hud { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px 14px;
-  font-family: var(--st-code-font, monospace); font-size: 12.5px; white-space: nowrap; pointer-events: none; }
+.pd-legend .row.active { color: #0F172A; font-weight: 600; }
+.pd-legend .sw { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.pd-legend .n { color: #94A3B8; font-weight: 400; }
+.pd-toolbar { position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; }
+.pd-toolbar button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 6px;
+  font-size: 13px; font-weight: 500; color: #334155; line-height: 1.1; }
+.pd-toolbar button:hover { background: #F1F5F9; }
+.pd-toolbar button.on { background: #2563EB; color: #fff; }
+.pd-zoom { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; color: #64748B; font-size: 12px; }
+.pd-hud { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 5px 12px;
+  font-family: var(--st-code-font, monospace); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .pd-hud:empty { display: none; }
 .pd-loupe { position: absolute; bottom: 12px; right: 12px; width: 168px; height: 168px; border-radius: 50%;
-  border: 3px solid rgba(255,255,255,.9); box-shadow: 0 8px 24px rgba(0,0,0,.45); display: none;
-  pointer-events: none; background: #222; }
+  border: 2px solid #fff; box-shadow: 0 0 0 1px #CBD5E1, 0 8px 20px rgba(15,23,42,.18); display: none;
+  pointer-events: none; background: #fff; }
 .pd-loupe.left { right: auto; left: 12px; }
 .pd-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; color: #cfd2ff; gap: 6px; pointer-events: none; }
-.pd-empty-icon { font-size: 46px; }
-.pd-empty-title { font-size: 20px; font-weight: 700; color: #fff; }
-.pd-empty-sub { font-size: 14px; opacity: .8; }
-.pd-hints { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12.5px;
-  color: var(--st-text-color, #333); opacity: .75; }
-.pd-hints b { font-weight: 700; color: var(--st-primary-color, #6366F1); }
+  justify-content: center; color: #64748B; gap: 6px; pointer-events: none; }
+.pd-empty-title { font-size: 17px; font-weight: 600; color: #0F172A; }
+.pd-empty-sub { font-size: 14px; }
+.pd-hints { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 12.5px; color: #64748B; }
+.pd-hints b { font-weight: 600; color: #334155; }
 """
-
 CANVAS_JS = r"""
 const instances = new WeakMap();
 const savedViews = new Map();   // image key -> {s, tx, ty}; survives remounts
@@ -674,7 +676,7 @@ CANVAS_JS += r"""
   chrome() {
     const d = this.data, b = d.badge || {};
     this.badgeText.textContent = b.text || "";
-    this.dot.style.background = col(b.color || "#00B8D4");
+    this.dot.style.background = col(b.color || "#0891B2");
     this.legend.replaceChildren();
     for (const l of d.legend || []) {
       const row = document.createElement("div");
@@ -805,7 +807,7 @@ CANVAS_JS += r"""
     if (L.width !== size * dpr) { L.width = size * dpr; L.height = size * dpr; }
     const ctx = L.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#1b1d2e"; ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, size, size);
     const m = clamp(this.view.s * 4, 3, 80), half = size / 2 / m;
     ctx.imageSmoothingEnabled = m < 6;
     const d = this.data, k = this.img.naturalWidth / d.w;
@@ -819,14 +821,14 @@ CANVAS_JS += r"""
     }
     for (const q of cal) {
       const [X, Y] = M(q.x, q.y);
-      ctx.beginPath(); ctx.arc(X, Y, 7, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = "#00B8D4"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(X, Y, 7, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = "#0891B2"; ctx.stroke();
     }
     const c = size / 2;
-    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.55)";
+    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(15,23,42,.75)";
     const cross = () => { ctx.beginPath(); ctx.moveTo(c - 26, c); ctx.lineTo(c - 5, c); ctx.moveTo(c + 5, c); ctx.lineTo(c + 26, c);
       ctx.moveTo(c, c - 26); ctx.lineTo(c, c - 5); ctx.moveTo(c, c + 5); ctx.lineTo(c, c + 26); ctx.stroke(); };
-    cross(); ctx.lineWidth = 1.2; ctx.strokeStyle = (d.badge && col(d.badge.color)) || "#fff"; cross();
-    ctx.beginPath(); ctx.arc(c, c, 1.3, 0, 7); ctx.fillStyle = "#ff1744"; ctx.fill();
+    cross(); ctx.lineWidth = 1.2; ctx.strokeStyle = "#ffffff"; cross();
+    ctx.beginPath(); ctx.arc(c, c, 1.3, 0, 7); ctx.fillStyle = "#DC2626"; ctx.fill();
   }
 """
 
@@ -1023,7 +1025,7 @@ def init_state() -> None:
     reset_work()
 
 
-def flash(msg: str, icon: str = "ℹ️") -> None:
+def flash(msg: str, icon: str = ":material/info:") -> None:
     ss.flash.append((msg, icon))
 
 
@@ -1072,13 +1074,13 @@ def _restore(stack_from: list, stack_to: list) -> str | None:
 def do_undo() -> None:
     label = _restore(ss.undo, ss.redo)
     if label:
-        flash(f"Undid: {label}", "↩️")
+        flash(f"Undid: {label}", ":material/undo:")
 
 
 def do_redo() -> None:
     label = _restore(ss.redo, ss.undo)
     if label:
-        flash(f"Redid: {label}", "↪️")
+        flash(f"Redid: {label}", ":material/redo:")
 
 
 def cal_roles() -> list[str]:
@@ -1121,7 +1123,7 @@ def on_canvas_events() -> None:
             if ss.mode == "calibrate":
                 role = ss.cal_target if ss.cal_target in cal_roles() else next_cal_target()
                 if role is None:
-                    flash("All calibration points are placed. Drag one to adjust it, or switch to Digitize.", "🎯")
+                    flash("All calibration points are placed. Drag one to adjust it, or switch to Digitize.", ":material/my_location:")
                     continue
                 snapshot(f"place {CAL_INFO[role][0]}")
                 ss.cal_pts[role] = (float(x), float(y))
@@ -1253,73 +1255,68 @@ def to_csv(rows: list[list[str]]) -> str:
 
 PAGE_CSS = """
 <style>
-.block-container { padding-top: 1.6rem; max-width: 1500px; }
-.pd-hero {
-  position: relative; overflow: hidden; border-radius: 20px; padding: 22px 28px;
-  margin-bottom: 6px; color: #fff;
-  background: linear-gradient(120deg, #312E81 0%, #6366F1 45%, #A855F7 75%, #EC4899 100%);
-  box-shadow: 0 12px 32px rgba(79,70,229,.28);
+.block-container { max-width: 1480px; }
+.pd-header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
+  padding: 18px 24px; margin-bottom: 4px; border-radius: 12px;
+  background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 2px rgba(15,23,42,.04);
 }
-.pd-hero::after {
-  content: ""; position: absolute; right: -40px; top: -60px; width: 300px; height: 300px;
-  background:
-    linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px) 0 0/22px 22px,
-    linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px) 0 0/22px 22px;
-  transform: rotate(12deg); border-radius: 30px; opacity: .8;
-}
-.pd-hero h1 { margin: 0; padding: 0; font-size: 2.05rem; font-weight: 800; color: #fff; letter-spacing: -.02em; }
-.pd-hero p { margin: 4px 0 14px; opacity: .9; font-size: 1rem; max-width: 760px; }
-.pd-steps { display: flex; flex-wrap: wrap; gap: 8px; position: relative; z-index: 1; }
-.pd-step { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px;
-  border-radius: 999px; background: rgba(255,255,255,.14); font-size: .9rem; font-weight: 600;
-  border: 1px solid rgba(255,255,255,.22); }
+.pd-header .pd-brand { display: flex; align-items: center; gap: 14px; border-left: 3px solid #2563EB; padding-left: 14px; }
+.pd-header h1 { margin: 0; padding: 0; font-size: 1.45rem; font-weight: 700; color: #0F172A; letter-spacing: -.01em; }
+.pd-header p { margin: 2px 0 0; color: #64748B; font-size: .92rem; }
+.pd-steps { display: flex; align-items: center; gap: 0; }
+.pd-step { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; font-weight: 600; color: #94A3B8; }
 .pd-step .n { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center;
-  justify-content: center; background: rgba(255,255,255,.22); font-size: .8rem; }
-.pd-step.done .n { background: #34D399; color: #064E3B; }
-.pd-step.now { background: #fff; color: #3730A3; }
-.pd-step.now .n { background: #6366F1; color: #fff; }
-.pd-card-title { font-weight: 700; font-size: 1.05rem; margin: 0 0 2px; }
-.pd-role { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  justify-content: center; border: 1.5px solid #CBD5E1; font-size: .78rem; background: #fff; color: #94A3B8; }
+.pd-step.done { color: #334155; }
+.pd-step.done .n { background: #2563EB; border-color: #2563EB; color: #fff; }
+.pd-step.done .n::after { content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0;
+  transform: rotate(45deg); margin-top: -2px; }
+.pd-step.now { color: #0F172A; }
+.pd-step.now .n { border-color: #2563EB; color: #2563EB; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.pd-sep { width: 28px; height: 1.5px; background: #E2E8F0; margin: 0 10px; }
+.pd-sep.done { background: #2563EB; }
+.pd-card-title { font-weight: 600; font-size: .95rem; color: #0F172A; margin: 0 0 2px; }
+.pd-role { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #0F172A; }
 .pd-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px;
-  padding: 0 6px; border-radius: 6px; background: #00B8D4; color: #04222a; font-size: .8rem; font-weight: 800; }
-.pd-state { font-size: .78rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: auto; }
-.pd-state.ok { background: #D1FAE5; color: #065F46; }
-.pd-state.next { background: #E0E7FF; color: #3730A3; animation: pd-pulse 1.6s ease-in-out infinite; }
-.pd-state.todo { background: #F3F4F6; color: #6B7280; }
-@keyframes pd-pulse { 50% { box-shadow: 0 0 0 4px rgba(99,102,241,.18); } }
-.pd-csv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .88rem;
-  font-variant-numeric: tabular-nums; }
-.pd-csv th, .pd-csv td { padding: 5px 10px; text-align: right; border-bottom: 1px solid rgba(49,51,63,.08); }
-.pd-csv thead tr:first-child th { text-align: left; font-size: .95rem; border-bottom: 3px solid; }
-.pd-csv thead tr:nth-child(2) th { font-weight: 600; opacity: .75; font-size: .82rem; }
-.pd-csv td.gap, .pd-csv th.gap { border-left: 1px solid rgba(49,51,63,.12); }
-.pd-csv-wrap { max-height: 380px; overflow: auto; border-radius: 12px; border: 1px solid rgba(49,51,63,.12);
-  background: #fff; }
-.pd-csv-wrap thead th { position: sticky; background: #fff; }
+  padding: 0 6px; border-radius: 5px; background: #0891B2; color: #fff; font-size: .78rem; font-weight: 700; }
+.pd-state { font-size: .74rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: auto;
+  border: 1px solid transparent; white-space: nowrap; }
+.pd-state.ok { background: #F0FDF4; color: #15803D; border-color: #BBF7D0; }
+.pd-state.next { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+.pd-state.todo { background: #F8FAFC; color: #64748B; border-color: #E2E8F0; }
+.pd-csv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .86rem;
+  font-variant-numeric: tabular-nums; color: #1E293B; }
+.pd-csv th, .pd-csv td { padding: 6px 12px; text-align: right; border-bottom: 1px solid #F1F5F9; }
+.pd-csv thead tr:first-child th { text-align: left; font-size: .9rem; font-weight: 600; border-bottom: 2px solid; }
+.pd-csv thead tr:nth-child(2) th { font-weight: 500; color: #64748B; font-size: .8rem; border-bottom: 1px solid #E2E8F0; }
+.pd-csv td.gap, .pd-csv th.gap { border-left: 1px solid #E2E8F0; }
+.pd-csv .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.pd-csv-wrap { max-height: 380px; overflow: auto; border-radius: 10px; border: 1px solid #E2E8F0; background: #fff; }
+.pd-csv-wrap thead th { position: sticky; background: #F8FAFC; }
 .pd-csv-wrap thead tr:first-child th { top: 0; }
 .pd-csv-wrap thead tr:nth-child(2) th { top: 33px; }
-.pd-welcome { border-radius: 18px; padding: 8px 4px; }
-.pd-feature { border-radius: 14px; padding: 14px 16px; background: #fff; border: 1px solid rgba(49,51,63,.1);
-  height: 100%; }
-.pd-feature .ic { font-size: 1.5rem; }
-.pd-feature b { display: block; margin: 4px 0 2px; }
-.pd-feature span { font-size: .88rem; opacity: .8; }
+.pd-feature { border-radius: 10px; padding: 16px 18px; background: #fff; border: 1px solid #E2E8F0; height: 100%; }
+.pd-feature b { display: block; margin: 0 0 4px; color: #0F172A; font-weight: 600; }
+.pd-feature span { font-size: .87rem; color: #64748B; line-height: 1.5; }
+.pd-feature .k { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: #2563EB; margin-bottom: 6px; display: block; }
 </style>
 """
 
-
 def hero(step: int) -> None:
     names = ["Upload", "Calibrate", "Digitize", "Export"]
-    chips = []
+    parts = []
     for i, n in enumerate(names):
         cls = "done" if i < step else "now" if i == step else ""
-        mark = "✓" if i < step else str(i + 1)
-        chips.append(f'<span class="pd-step {cls}"><span class="n">{mark}</span>{n}</span>')
+        if i:
+            parts.append(f'<span class="pd-sep {"done" if i <= step else ""}"></span>')
+        mark = "" if i < step else str(i + 1)
+        parts.append(f'<span class="pd-step {cls}"><span class="n">{mark}</span>{n}</span>')
     st.html(
-        '<div class="pd-hero"><h1>📈 Plot Digitizer</h1>'
-        "<p>Turn a picture of a graph back into numbers. Calibrate the axes, click the data, "
-        "and download a tidy CSV.</p>"
-        f'<div class="pd-steps">{"".join(chips)}</div></div>'
+        '<div class="pd-header"><div class="pd-brand"><div>'
+        "<h1>Plot Digitizer</h1><p>Extract x-y data from an image of a graph.</p></div></div>"
+        f'<div class="pd-steps">{"".join(parts)}</div></div>'
     )
 
 
@@ -1333,7 +1330,7 @@ def set_image(data: bytes, name: str) -> None:
     ss.img_digest = hashlib.sha1(data).hexdigest()[:16]
     ss.frame_pick = 1
     reset_work()
-    flash(f"Loaded {name}. Now calibrate the axes.", "🖼️")
+    flash(f"Loaded {name}. Now calibrate the axes.", ":material/image:")
 
 
 def on_upload(key: str) -> None:
@@ -1370,7 +1367,7 @@ def remove_image() -> None:
 def on_frame_change() -> None:
     ss.frame = int(ss.frame_pick) - 1
     reset_work()
-    flash(f"Showing page {ss.frame + 1}. Calibration was reset for the new page.", "📄")
+    flash(f"Showing page {ss.frame + 1}. Calibration was reset for the new page.", ":material/description:")
 
 
 def uploader(where, key: str, label: str) -> None:
@@ -1448,7 +1445,7 @@ def calibrate_panel(cal: Calibration | None, problems: list[str]) -> None:
         is_next = ss.cal_target == role and ss.mode == "calibrate"
         state = ("next", "Click on plot") if is_next else (("ok", "Placed") if placed else ("todo", "Not placed"))
         with st.container(border=True):
-            head, btn = st.columns([3, 2], vertical_alignment="center")
+            head, btn = st.columns([2.3, 1], vertical_alignment="center")
             head.html(
                 f'<div class="pd-role"><span class="pd-chip">{html.escape(short)}</span>{html.escape(title)}'
                 f'<span class="pd-state {state[0]}">{state[1]}</span></div>'
@@ -1466,15 +1463,15 @@ def calibrate_panel(cal: Calibration | None, problems: list[str]) -> None:
         bits = [f"rotation {cal.x_tilt:+.1f}°"]
         if cal.skew > 0.3:
             bits.append(f"axes {cal.skew:.1f}° off square")
-        st.success("Calibrated · " + " · ".join(bits), icon="✅")
+        st.success("Calibrated · " + " · ".join(bits), icon=":material/check_circle:")
         if cal.skew > 4:
-            st.warning("The axes look skewed. Double-check that each point is on the right axis.", icon="⚠️")
+            st.warning("The axes look skewed. Double-check that each point is on the right axis.", icon=":material/warning:")
         st.toggle("Show calibrated grid on the plot", key="show_grid", persist_state="session",
                   help="Gridlines at round values. If they line up with the plot's own grid, calibration is right.")
         st.button("Start digitizing", icon=":material/arrow_forward:", type="primary", width="stretch",
                   on_click=set_mode, args=("digitize",), key="btn_go_digitize")
     else:
-        st.info("\n".join(f"- {p}" for p in problems[:4]), icon="🎯")
+        st.info("\n".join(f"- {p}" for p in problems[:4]))
 
 
 def on_ds_pick() -> None:
@@ -1487,7 +1484,7 @@ def on_new_dataset() -> None:
     snapshot("new dataset")
     ds = _new_dataset()
     ss.mode = "digitize"
-    flash(f"Created {ds['name']}. Click on the plot to add its points.", "➕")
+    flash(f"Created {ds['name']}. Click on the plot to add its points.", ":material/add:")
 
 
 def on_rename(ds_id: int) -> None:
@@ -1514,7 +1511,7 @@ def on_delete_dataset(ds_id: int) -> None:
     if ss.active_ds == ds_id:
         ss.active_ds = ss.datasets[-1]["id"]
     ss.editor_ver += 1
-    flash(f"Deleted {d['name']}. Use Undo to bring it back.", "🗑️")
+    flash(f"Deleted {d['name']}. Use Undo to bring it back.", ":material/delete:")
 
 
 def on_clear_points(ds_id: int) -> None:
@@ -1573,7 +1570,7 @@ def on_editor_change(key: str, ds_id: int) -> None:
         if i < len(d["points"]):
             d["points"].pop(i)
     if bad:
-        flash("Some edits were skipped: log axes need values above 0.", "⚠️")
+        flash("Some edits were skipped: log axes need values above 0.", ":material/warning:")
     ss.editor_ver += 1
 
 
@@ -1588,7 +1585,7 @@ def digitize_panel(cal: Calibration | None) -> None:
         ids,
         key="ds_pick",
         on_change=on_ds_pick,
-        format_func=lambda i: f"{ds_emoji(by_id[i]['color'])} {by_id[i]['name']} · {len(by_id[i]['points'])} pts",
+        format_func=lambda i: f"{ds_swatch(by_id[i]['color'])} {md_escape(by_id[i]['name'])} · {len(by_id[i]['points'])} pts",
         label_visibility="collapsed",
         help="New clicks on the plot go to the selected dataset.",
     )
@@ -1608,7 +1605,7 @@ def digitize_panel(cal: Calibration | None) -> None:
 
     st.markdown('<p class="pd-card-title">Points in this dataset</p>', unsafe_allow_html=True)
     if cal is None:
-        st.warning("Finish calibration to see the x and y values of your points.", icon="🎯")
+        st.warning("Finish calibration to see the x and y values of your points.")
         st.button("Back to calibration", on_click=set_mode, args=("calibrate",), key="btn_back_cal")
         return
     vals = dataset_values(ds, cal)
@@ -1643,7 +1640,7 @@ def digitize_panel(cal: Calibration | None) -> None:
 def csv_preview_html(rows: list[list[str]], sets: list[dict], limit: int = 200) -> str:
     head1 = "".join(
         f'<th colspan="2" class="gap" style="border-bottom-color:{ds_color(d["color"])}">'
-        f'<span style="color:{ds_color(d["color"])}">●</span> {html.escape(d["name"])}</th>'
+        f'<span class="sw" style="background:{ds_color(d["color"])}"></span>{html.escape(d["name"])}</th>'
         for d in sets
     )
     head2 = "".join(
@@ -1687,10 +1684,10 @@ def results_chart(cal: Calibration, sets: list[dict]):
 def export_section(cal: Calibration | None) -> None:
     st.subheader("Export", anchor="export")
     if cal is None:
-        st.info("Calibrate the axes first. Your CSV will appear here.", icon="🎯")
+        st.info("Calibrate the axes first. Your CSV will appear here.")
         return
     if not any(d["points"] for d in ss.datasets):
-        st.info("Click some data points on the plot. A live preview of the CSV will appear here.", icon="👆")
+        st.info("Click some data points on the plot. A live preview of the CSV will appear here.")
         return
     o1, o2, o3, o4 = st.columns([2.2, 1.3, 1.3, 1.6], vertical_alignment="bottom")
     o1.text_input("File name", key="csv_name", persist_state="session")
@@ -1699,7 +1696,8 @@ def export_section(cal: Calibration | None) -> None:
               help="Sort each dataset by x in the file. Otherwise points stay in click order.")
     rows, sets = export_rows(cal, int(ss.sig_figs), bool(ss.sort_x))
     name = (ss.csv_name or "digitized_data").strip().removesuffix(".csv") or "digitized_data"
-    o4.download_button("Download CSV", to_csv(rows), file_name=f"{name}.csv", mime="text/csv",
+    csv_text = to_csv(rows)
+    o4.download_button("Download CSV", lambda: csv_text, file_name=f"{name}.csv", mime="text/csv",
                        icon=":material/download:", type="primary", width="stretch", key="dl_main", on_click="ignore")
     empty = [d["name"] for d in ss.datasets if not d["points"]]
     left, right = st.columns([1.15, 1], gap="large")
@@ -1780,10 +1778,10 @@ def canvas_payload(cal: Calibration | None, img: dict | None, url: str | None) -
 
 
 def welcome() -> None:
-    st.markdown("#### Start with an image of a graph")
+    st.markdown("##### Start with an image of a graph")
     uploader(st, f"uploader_main_{ss.get('up_ver', 0)}", "Upload a plot image")
     if ss.get("upload_error"):
-        st.error(ss.upload_error, icon="🚫")
+        st.error(ss.upload_error)
     st.caption("No image handy? Try a built-in sample:")
     s1, s2, _ = st.columns([1, 1, 2])
     s1.button("Linear sample", icon=":material/show_chart:", on_click=load_sample, args=("linear",),
@@ -1792,18 +1790,18 @@ def welcome() -> None:
               args=("semilog",), width="stretch", key="sample_log_main")
     st.write("")
     feats = [
-        ("🖼️", "Any image", "PNG, JPG, GIF and TIFF, colour or greyscale, including multi-page TIFFs."),
-        ("📐", "Linear or log", "Linear, semi-log and log-log axes. Tilted scans are corrected by the calibration."),
-        ("🎨", "Many datasets", "Each line gets its own name and colour. Move, delete or edit any point."),
-        ("🔍", "Zoom and loupe", "Scroll to zoom, drag to pan, and use the magnifier for exact clicks."),
+        ("Formats", "Any image", "PNG, JPG, GIF and TIFF, colour or greyscale, including multi-page TIFFs."),
+        ("Axes", "Linear or log", "Linear, semi-log and log-log axes. Tilted scans are corrected by the calibration."),
+        ("Datasets", "Multiple series", "Each series gets its own name and colour. Move, delete or edit any point."),
+        ("Precision", "Zoom and loupe", "Scroll to zoom, drag to pan, and use the magnifier for exact clicks."),
     ]
-    for col, (ic, t, s) in zip(st.columns(4), feats):
-        col.html(f'<div class="pd-feature"><div class="ic">{ic}</div><b>{t}</b><span>{s}</span></div>')
+    for col, (k, t, s) in zip(st.columns(4), feats):
+        col.html(f'<div class="pd-feature"><span class="k">{k}</span><b>{t}</b><span>{s}</span></div>')
 
 
 def sidebar(img: dict | None) -> None:
     with st.sidebar:
-        st.markdown("### 🖼️ Image")
+        st.markdown("#### Image")
         if img is not None:
             kind = "Greyscale" if img["grey"] else "Colour"
             st.markdown(f"**{html.escape(ss.img_name or 'image')}**")
@@ -1814,13 +1812,13 @@ def sidebar(img: dict | None) -> None:
                                 on_change=on_frame_change)
             uploader(st, f"uploader_side_{ss.get('up_ver', 0)}", "Replace image")
             if ss.get("upload_error"):
-                st.error(ss.upload_error, icon="🚫")
+                st.error(ss.upload_error)
             st.button("Remove image", icon=":material/close:", on_click=remove_image, width="stretch",
                       key="btn_remove")
         else:
             st.caption("Upload an image in the main panel, or load a sample.")
         st.divider()
-        st.markdown("### 🧭 How it works")
+        st.markdown("#### How it works")
         st.markdown(
             "1. **Upload** a picture of a graph.\n"
             "2. **Calibrate**: click the reference points on the axes and type their values. "
@@ -1894,19 +1892,20 @@ def main() -> None:
                 on_change=on_mode_pick,
                 label_visibility="collapsed",
                 width="stretch",
-                format_func=lambda m: "① Calibrate axes" if m == "calibrate" else "② Digitize data",
+                format_func=lambda m: "Calibrate axes" if m == "calibrate" else "Digitize data",
             )
             history_buttons(st)
             if ss.mode == "calibrate":
                 calibrate_panel(cal, problems)
             else:
                 if cal is None:
-                    st.warning("Axes aren't calibrated yet, so points have no values.", icon="🎯")
+                    st.warning("Axes aren't calibrated yet, so points have no values.")
                 digitize_panel(cal)
             if cal is not None and has_pts:
                 rows, _ = export_rows(cal, int(ss.sig_figs), bool(ss.sort_x))
                 name = (ss.csv_name or "digitized_data").strip().removesuffix(".csv") or "digitized_data"
-                st.download_button("Download CSV", to_csv(rows), file_name=f"{name}.csv", mime="text/csv",
+                csv_text = to_csv(rows)
+                st.download_button("Download CSV", lambda: csv_text, file_name=f"{name}.csv", mime="text/csv",
                                    icon=":material/download:", width="stretch", key="dl_side", on_click="ignore",
                                    help="Full preview and options in the Export section below.")
     st.divider()

@@ -1,13 +1,29 @@
 [theme]
 base = "light"
-primaryColor = "#6366F1"
-backgroundColor = "#F7F7FC"
-secondaryBackgroundColor = "#EEF0FA"
-textColor = "#1E2142"
-baseRadius = "10px"
-buttonRadius = "10px"
-borderColor = "#DADDF0"
+primaryColor = "#2563EB"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+baseRadius = "8px"
+buttonRadius = "8px"
 showWidgetBorder = true
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+
+# Named colours used for the dataset swatches (":red[●]" etc.).
+# They match PALETTE in app.py so swatches match the plot markers.
+redColor = "#DC2626"
+redTextColor = "#DC2626"
+blueColor = "#2563EB"
+blueTextColor = "#2563EB"
+greenColor = "#16A34A"
+greenTextColor = "#16A34A"
+orangeColor = "#EA580C"
+orangeTextColor = "#EA580C"
+violetColor = "#7C3AED"
+violetTextColor = "#7C3AED"
+grayColor = "#475569"
+grayTextColor = "#475569"
 
 [theme.sidebar]
 backgroundColor = "#FFFFFF"
